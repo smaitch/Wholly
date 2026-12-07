@@ -465,6 +465,7 @@
 --			Adds filtering all profession quests.
 --			Makes quest filtering preferences two columns.
 --			Adds initial support for Forever.
+--		096	Fixes updating map pins upon quest turn in.
 --
 --	Known Issues
 --
@@ -1104,6 +1105,12 @@ if nil == Wholly or Wholly.versionNumber < Wholly_File_Version then
 			['QUEST_TURNED_IN'] = function(self, frame, questId, ...)
 				self:_RefreshPrereqVerifyActive()
 				if Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
+				-- Nothing else rebuilds the quest panel/map pin caches when a quest completes
+				-- (only a zone change or manual UI navigation does); without this, a quest just
+				-- turned in keeps showing as outstanding in the panel/map until the player
+				-- changes zones, even across a relog in the same zone.
+				self:UpdateQuestCaches(false, false, true, true)
+				self:_UpdatePins()
 			end,
 			['PLAYER_LOGIN'] = function(self, frame, arg1)
 --				if "Wholly" == arg1 then	-- this is a remnant from when this was ADDON_LOADED and not PLAYER_LOGIN
