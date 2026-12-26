@@ -9,10 +9,6 @@ local Grail = Grail
 local ImmersionRelatedQuests = {}
 
 local questEventFrame = CreateFrame("Frame")
-questEventFrame:RegisterEvent("GOSSIP_CLOSED")
-questEventFrame:RegisterEvent("QUEST_FINISHED")
-questEventFrame:RegisterEvent("QUEST_GREETING")
-questEventFrame:RegisterEvent("QUEST_DETAIL")
 
 questEventFrame:SetScript("OnEvent", function(self, event, ...)
 	if event == "GOSSIP_CLOSED" or event == "QUEST_FINISHED" then
@@ -33,6 +29,10 @@ Wholly._SetupImmersionIntegration = function(self)
 	if not ImmersionFrame or not ImmersionFrame.TalkBox then
 		return
 	end
+	questEventFrame:RegisterEvent("GOSSIP_CLOSED")
+	questEventFrame:RegisterEvent("QUEST_FINISHED")
+	questEventFrame:RegisterEvent("QUEST_GREETING")
+	questEventFrame:RegisterEvent("QUEST_DETAIL")
 	self:_HookQuestFrameReferences()
 	self:_SetupImmersionRelatedQuestsFrame()
 
