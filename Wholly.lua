@@ -474,12 +474,18 @@
 --	UTF-8 file
 --
 
-local format, pairs, tContains, tinsert, tonumber = format, pairs, tContains, tinsert, tonumber
+local format, next, pairs, tContains, tinsert, tonumber, wipe = format, next, pairs, tContains, tinsert, tonumber, wipe
 local ipairs, print, strlen, tremove, type = ipairs, print, strlen, tremove, type
 local strsplit, strfind, strformat, strsub, strgmatch = strsplit, string.find, string.format, string.sub, string.gmatch
 local bitband = bit.band
-local tablesort = table.sort
+local tableconcat, tablesort = table.concat, table.sort
 local mathmax, mathmin, sqrt = math.max, math.min, math.sqrt
+local issecretvalue = issecretvalue
+
+local _questCountCodesAbbreviated = { 'G', 'W', 'L', 'Y' }
+local _questCountCodesFull = { 'G', 'W', 'L', 'Y', 'P', 'D', 'K', 'R', 'H', 'I', 'C', 'B', 'O' }
+local _questCountTotals = {}
+local _questCountParts = {}
 
 local professionQuestSet = nil
 local function _EnsureProfessionQuestSet()
@@ -1070,8 +1076,7 @@ if nil == Wholly or Wholly.versionNumber < Wholly_File_Version then
 			--	is properly removed.
 			['QUEST_ACCEPTED'] = function(self, frame)
 				self:BreadcrumbUpdate(frame)
-				self:_RefreshPrereqVerifyActive()
-				if Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
+				if self:_RefreshPrereqVerifyActive() and Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
 			end,
 			['QUEST_COMPLETE'] = function(self, frame)
 				self:BreadcrumbUpdate(frame, true)
@@ -1103,8 +1108,7 @@ if nil == Wholly or Wholly.versionNumber < Wholly_File_Version then
 				self:_CheckPrereqVerifyOutOfOrder()
 			end,
 			['QUEST_TURNED_IN'] = function(self, frame, questId, ...)
-				self:_RefreshPrereqVerifyActive()
-				if Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
+				if self:_RefreshPrereqVerifyActive() and Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
 				-- Nothing else rebuilds the quest panel/map pin caches when a quest completes
 				-- (only a zone change or manual UI navigation does); without this, a quest just
 				-- turned in keeps showing as outstanding in the panel/map until the player
@@ -1805,35 +1809,41 @@ end)
 		-- (classic).  In both cases tooltip:AddLine() is safe: on retail, tooltip:Show() (which
 		-- triggers layout recalculation) is called by Blizzard after all callbacks in secure context.
 		_CheckNPCTooltip = function(tooltip)
-			if (not UnitIsPlayer("mouseover") or true) then
-				-- check if this npc drops a quest item
-				local ok, id = Grail._Safe(Grail.GetNPCId, Grail, false, true)	-- only "mouseover" will be used
-				if not ok then return end
-				local qs = id and Wholly.npcs[tonumber(id)] or nil
-				if nil ~= qs then
-					for _, questId in pairs(qs) do
-						if Grail:CanAcceptQuest(questId) then
-							local _, kindsOfNPC = Grail:IsTooltipNPC(id)
-							if nil ~= kindsOfNPC then
-								for i = 1, #(kindsOfNPC), 1 do
-									local tooltipMessage = nil
-									if kindsOfNPC[i][1] == Grail.NPC_TYPE_KILL then
-										local questName = Wholly:_QuestName(questId)
-										if questName then
-											tooltipMessage = format(Wholly.s.KILL_TO_START_FORMAT, questName)
-										end
-									elseif kindsOfNPC[i][1] == Grail.NPC_TYPE_DROP then
-										if Wholly:_DroppedItemMatchesQuest(kindsOfNPC[i][2], questId) then
-											local npcName = Grail:NPCName(kindsOfNPC[i][2])
-											local dropQuestName = Wholly:_QuestName(questId)
-											if npcName and dropQuestName then
-												tooltipMessage = format(Wholly.s.DROP_TO_START_FORMAT, npcName, dropQuestName)
-											end
+			if not next(Wholly.npcs) then return end
+			local isPlayer = UnitIsPlayer("mouseover")
+			if (not issecretvalue or not issecretvalue(isPlayer)) and isPlayer then return end
+			-- check if this npc drops a quest item
+			local ok, id = Grail._Safe(Grail.GetNPCId, Grail, false, true)	-- only "mouseover" will be used
+			if not ok then return end
+			local qs = id and Wholly.npcs[tonumber(id)] or nil
+			if nil ~= qs then
+				local checkedKinds, kindsOfNPC = false, nil
+				for _, questId in pairs(qs) do
+					if Grail:CanAcceptQuest(questId) then
+						if not checkedKinds then
+							checkedKinds = true
+							local _
+							_, kindsOfNPC = Grail:IsTooltipNPC(id)
+						end
+						if nil ~= kindsOfNPC then
+							for i = 1, #(kindsOfNPC), 1 do
+								local tooltipMessage = nil
+								if kindsOfNPC[i][1] == Grail.NPC_TYPE_KILL then
+									local questName = Wholly:_QuestName(questId)
+									if questName then
+										tooltipMessage = format(Wholly.s.KILL_TO_START_FORMAT, questName)
+									end
+								elseif kindsOfNPC[i][1] == Grail.NPC_TYPE_DROP then
+									if Wholly:_DroppedItemMatchesQuest(kindsOfNPC[i][2], questId) then
+										local npcName = Grail:NPCName(kindsOfNPC[i][2])
+										local dropQuestName = Wholly:_QuestName(questId)
+										if npcName and dropQuestName then
+											tooltipMessage = format(Wholly.s.DROP_TO_START_FORMAT, npcName, dropQuestName)
 										end
 									end
-									if nil ~= tooltipMessage then
-										tooltip:AddLine(format("|TInterface\\MINIMAP\\ObjectIcons:0:0:0:0:128:128:16:32:16:32|t %s", tooltipMessage))
-									end
+								end
+								if nil ~= tooltipMessage then
+									tooltip:AddLine(format("|TInterface\\MINIMAP\\ObjectIcons:0:0:0:0:128:128:16:32:16:32|t %s", tooltipMessage))
 								end
 							end
 						end
@@ -3303,33 +3313,59 @@ end)
 		end,
 
 		_PrettyQuestCountString = function(self, questTable, displayedCount, forMap, abbreviated)
+			if nil == questTable then return "" end
 			local WDB = WhollyDatabase
-			local retval = ""
-			local codesToUse = abbreviated and { 'G', 'W', 'L', 'Y', } or { 'G', 'W', 'L', 'Y', 'P', 'D', 'K', 'R', 'H', 'I', 'C', 'B', 'O', }
+			local codesToUse = abbreviated and _questCountCodesAbbreviated or _questCountCodesFull
 			local lastCode = abbreviated and 'P' or 'U'
 			displayedCount = displayedCount or 0
-			if nil ~= questTable then
-				local totals = { ['B'] = 0, ['C'] = 0, ['D'] = 0, ['G'] = 0, ['H'] = 0, ['I'] = 0, ['K'] = 0, ['L'] = 0, ['O'] = 0, ['P'] = 0, ['R'] = 0, ['U'] = 0, ['W'] = 0, ['Y'] = 0, }
-				local code
-				for i = 1, #questTable do
-					code = questTable[i][2]
-					totals[code] = totals[code] + 1
-				end
-				local colorCode
-				for _,code in pairs(codesToUse) do
-					colorCode = WDB.color[code]
-					retval = retval .. "|c" .. colorCode .. totals[code] .. "|r/"
-				end
+			local totals = _questCountTotals
+			wipe(totals)
+			for i = 1, #questTable do
+				local code = questTable[i][2]
+				totals[code] = (totals[code] or 0) + 1
+			end
+			local parts = _questCountParts
+			local n = 0
+			for i = 1, #codesToUse do
+				local code = codesToUse[i]
+				n = n + 1
+				parts[n] = "|c"
+				n = n + 1
+				parts[n] = WDB.color[code]
+				n = n + 1
+				parts[n] = totals[code] or 0
+				n = n + 1
+				parts[n] = "|r/"
+			end
+			n = n + 1
+			parts[n] = "|c"
+			n = n + 1
+			parts[n] = WDB.color[lastCode]
+			n = n + 1
+			parts[n] = totals[lastCode] or 0
+			n = n + 1
+			parts[n] = "|r"
+			if not abbreviated then
 				local displayStart, displayEnd = "", ""
-				if forMap and not WhollyDatabase.displaysMapPins then
+				if forMap and not WDB.displaysMapPins then
 					displayStart, displayEnd = "|cffff0000", "|r"
 				end
-				retval = retval .. colorize(WDB.color[lastCode], totals[lastCode])
-				if not abbreviated then
-					retval = retval .. "  [" .. displayStart .. displayedCount .. displayEnd .. "/" .. #questTable .."]"
-				end
+				n = n + 1
+				parts[n] = "  ["
+				n = n + 1
+				parts[n] = displayStart
+				n = n + 1
+				parts[n] = displayedCount
+				n = n + 1
+				parts[n] = displayEnd
+				n = n + 1
+				parts[n] = "/"
+				n = n + 1
+				parts[n] = #questTable
+				n = n + 1
+				parts[n] = "]"
 			end
-			return retval
+			return tableconcat(parts, "", 1, n)
 		end,
 
 		_PrettyQuestString = function(self, questTable)
@@ -7449,8 +7485,9 @@ Wholly.prereqVerifyActive = {}
 --  Rebuild the list of verification-active quests: quests that have at least one ? prereq,
 --  whose entire P: prereq list is now complete, and which are not yet accepted or turned in.
 Wholly._RefreshPrereqVerifyActive = function(self)
-	self.prereqVerifyActive = {}
-	if not Grail or not Grail.questVerifyAllPrereqs then return end
+	local hadActive = #self.prereqVerifyActive > 0
+	wipe(self.prereqVerifyActive)
+	if not Grail or not Grail.questVerifyAllPrereqs then return hadActive end
 	for questId, allPrereqs in pairs(Grail.questVerifyAllPrereqs) do
 		if not Grail:IsQuestFlaggedCompleted(questId) and
 		   not (C_QuestLog and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(questId)) then
@@ -7468,6 +7505,7 @@ Wholly._RefreshPrereqVerifyActive = function(self)
 			end
 		end
 	end
+	return hadActive or #self.prereqVerifyActive > 0
 end
 
 ---
@@ -7627,8 +7665,9 @@ Wholly._SetupPrereqVerifyModule = function(self)
 	local questLogWatcher = CreateFrame("Frame")
 	questLogWatcher:RegisterEvent("QUEST_LOG_UPDATE")
 	questLogWatcher:SetScript("OnEvent", function()
-		Wholly:_RefreshPrereqVerifyActive()
-		if Wholly.prereqModule then Wholly.prereqModule:MarkDirty() end
+		if Wholly:_RefreshPrereqVerifyActive() and Wholly.prereqModule then
+			Wholly.prereqModule:MarkDirty()
+		end
 	end)
 end
 
